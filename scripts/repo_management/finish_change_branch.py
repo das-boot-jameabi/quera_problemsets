@@ -4,10 +4,14 @@
 Usage:
     python scripts/repo_management/finish_change_branch.py          # push, print PR link
     python scripts/repo_management/finish_change_branch.py --sync   # after merging the PR
+    python scripts/repo_management/finish_change_branch.py --branch scripts/foo  # another local branch
 
 What it does:
     Default: refuses on master or with uncommitted changes, pushes the
     current branch to origin and prints the pull-request link.
+    --branch: push (or --sync) that existing local change branch instead of
+              the current one; after a push the repo returns to the branch
+              it started on.
     --sync:  fetches origin, checks the branch is merged into origin/master,
              switches to master, fast-forwards it and deletes the local branch.
 
@@ -48,40 +52,60 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description="Push a change branch and open its pull request")
     parser.add_argument("--sync", action="store_true",
                         help="after the PR is merged: update master and delete the local branch")
+    parser.add_argument("--branch", metavar="NAME",
+                        help="finish this existing local change branch instead of the current one")
     args = parser.parse_args(argv)
 
     try:
         if not gitutil.is_repo(root):
             raise gitutil.GitError(f"not a git repository: {root}")
-        branch = gitutil.current_branch(root)
+        original = gitutil.current_branch(root)
+        branch = args.branch or original
         if branches.is_master(branch):
             raise ValueError("you are on master; finish runs from a change branch")
         if branches.category_of(branch) is None:
             raise ValueError(f"branch {branch!r} does not follow a category name")
+        if args.branch and not gitutil.branch_exists(branch, root):
+            raise gitutil.GitError(f"branch {branch} does not exist")
         if gitutil.get_changes(root):
             raise gitutil.GitError("uncommitted changes; commit them first (commit_changes.py)")
         if REMOTE not in gitutil.remotes(root):
             raise gitutil.GitError(f"no {REMOTE!r} remote configured")
 
+        switched = branch != original
+        if switched:
+            gitutil.checkout(branch, root)
+
         if not args.sync:
-            gitutil.run_git(["push", "-u", REMOTE, branch], root=root)
+            try:
+                gitutil.run_git(["push", "-u", REMOTE, branch], root=root)
+            finally:
+                if switched:
+                    gitutil.checkout(original, root)
             print(f"Pushed {branch} to {REMOTE}.")
             url = pull_request_url(gitutil.remote_url(REMOTE, root) or "", branch)
             if url:
                 print(f"Open a pull request: {url}")
-            print("After it is merged on GitHub, run: "
-                  "python scripts/repo_management/finish_change_branch.py --sync")
+            sync_cmd = "python scripts/repo_management/finish_change_branch.py --sync"
+            if args.branch:
+                sync_cmd += f" --branch {branch}"
+            print(f"After it is merged on GitHub, run: {sync_cmd}")
             return 0
 
-        gitutil.run_git(["fetch", REMOTE, MAIN], root=root)
-        if not gitutil.is_ancestor(branch, f"{REMOTE}/{MAIN}", root=root):
-            raise gitutil.GitError(
-                f"{branch} is not merged into {REMOTE}/{MAIN} yet "
-                "(merge the pull request on GitHub with a merge commit or rebase)"
-            )
-        gitutil.checkout(MAIN, root)
-        gitutil.run_git(["pull", "--ff-only", REMOTE, MAIN], root=root)
-        gitutil.delete_branch(branch, root)
+        try:
+            gitutil.run_git(["fetch", REMOTE, MAIN], root=root)
+            if not gitutil.is_ancestor(branch, f"{REMOTE}/{MAIN}", root=root):
+                raise gitutil.GitError(
+                    f"{branch} is not merged into {REMOTE}/{MAIN} yet "
+                    "(merge the pull request on GitHub with a merge commit or rebase)"
+                )
+            gitutil.checkout(MAIN, root)
+            gitutil.run_git(["pull", "--ff-only", REMOTE, MAIN], root=root)
+            gitutil.delete_branch(branch, root)
+        except gitutil.GitError:
+            if switched and gitutil.current_branch(root) == branch:
+                gitutil.checkout(original, root)
+            raise
         print(f"Synced {MAIN} and deleted local branch {branch}.")
         return 0
     except (gitutil.GitError, ValueError) as exc:

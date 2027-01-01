@@ -503,6 +503,37 @@ class BranchScriptTests(TempRepo):
         self.assertEqual(rc, 1)
         self.assertIn("you are on master", out)
 
+    def test_finish_branch_option_pushes_other_branch(self):
+        self.run_script(start, ["add", "p1"])
+        self.make_problem("p1")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 0, out)
+        git(["checkout", "-q", "master"], self.root)
+        rc, out = self.run_script(finish, ["--branch", "add/p1"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Pushed add/p1 to origin", out)
+        self.assertEqual(gitutil.current_branch(self.root), "master")
+        self.assertIn("origin/add/p1", git(["branch", "-r"], self.root))
+
+    def test_finish_branch_option_missing_branch_refused(self):
+        rc, out = self.run_script(finish, ["--branch", "add/p9"])
+        self.assertEqual(rc, 1)
+        self.assertIn("does not exist", out)
+
+    def test_finish_branch_option_sync_deletes_branch(self):
+        self.run_script(start, ["add", "p1"])
+        self.make_problem("p1")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 0, out)
+        self.run_script(finish, [])
+        git(["checkout", "-q", "master"], self.root)
+        git(["merge", "-q", "--ff-only", "add/p1"], self.root)
+        git(["push", "-q", "origin", "master"], self.root)
+        rc, out = self.run_script(finish, ["--branch", "add/p1", "--sync"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(gitutil.current_branch(self.root), "master")
+        self.assertFalse(gitutil.branch_exists("add/p1", self.root))
+
     def test_pull_request_url_from_remote(self):
         self.assertEqual(
             finish.pull_request_url("https://github.com/owner/repo.git", "solve/p1"),
