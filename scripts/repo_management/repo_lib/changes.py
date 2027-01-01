@@ -76,13 +76,26 @@ def needs_tests(changes) -> bool:
     )
 
 
-def has_implementation(problem_dir: Path) -> bool:
-    """Is there at least one <lang>/main.<ext> file in the problem folder?"""
+TEMPLATES_DIR = Path(__file__).resolve().parents[3] / "code_templates"
+
+
+def has_implementation(problem_dir: Path, templates_dir: Path = TEMPLATES_DIR) -> bool:
+    """Is there a <lang>/main.<ext> that differs from its blank template?
+
+    An untouched template copy is not an implementation, so a skeleton commit
+    (add/pN) does not run the tests.
+    """
     if not problem_dir.is_dir():
         return False
     for entry in problem_dir.iterdir():
-        if entry.is_dir() and any(p.is_file() for p in entry.glob("main.*")):
-            return True
+        if not entry.is_dir():
+            continue
+        for main in entry.glob("main.*"):
+            if not main.is_file():
+                continue
+            template = templates_dir / entry.name / main.name
+            if not template.is_file() or main.read_bytes() != template.read_bytes():
+                return True
     return False
 
 

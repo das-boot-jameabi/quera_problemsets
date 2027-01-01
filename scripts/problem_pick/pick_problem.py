@@ -122,6 +122,15 @@ def _read_hrefs(timeout: int, login_timeout: int, channel: str | None) -> list[s
             page.goto(PROBLEMSET_URL, wait_until="domcontentloaded")
 
         page.wait_for_selector("table tbody tr a[href*='/problemset/']", timeout=timeout * 1000)
+        # The first row's problem link must be in the second column (the title cell).
+        # If the layout changed, stop with an error instead of picking a wrong row.
+        first_href = page.locator("table tbody tr:nth-child(1) td:nth-child(2) a").first.get_attribute("href")
+        if not first_href or not HREF_RE.search(first_href):
+            context.close()
+            raise RuntimeError(
+                "first row does not link to a problem in column 2 (page layout changed?); "
+                "not picking a problem"
+            )
         hrefs = page.eval_on_selector_all(
             "table tbody tr a[href*='/problemset/']",
             "els => els.map(e => e.getAttribute('href'))",
