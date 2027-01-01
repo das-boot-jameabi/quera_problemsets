@@ -7,10 +7,10 @@ int main() {
 
     int a[3];
     std::cin >> a[0] >> a[1] >> a[2];
-    std::sort(a, a + 3);
-    long long lhs = 1LL * a[0] * a[0] + 1LL * a[1] * a[1];
-    long long rhs = 1LL * a[2] * a[2];
-    std::cout << (lhs == rhs ? "YES" : "NO") << '\n';
 
+    int c = std::max(a[0], std::max(a[1], a[2]));
+    long long sumSq = 1LL * a[0] * a[0] + 1LL * a[1] * a[1] + 1LL * a[2] * a[2];
+    long long rhs = 1LL * c * c;
+    std::cout << (sumSq - rhs == rhs ? "YES" : "NO") << '\n';
     return 0;
 }
