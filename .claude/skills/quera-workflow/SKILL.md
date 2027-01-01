@@ -1,29 +1,49 @@
 ---
 name: quera-workflow
-description: "End-to-end workflow from a Quera link (or no link) to a committed/pushed solution on GitHub: pick problem, create skeleton, branch, implement, test, upload to Quera, commit and open PR."
+description: "End-to-end workflow from a Quera link (or no link) to a committed/pushed solution on GitHub: pick problem, create skeleton, branch, implement, test, upload to Quera, commit and open PR. Supports several problems in a row."
 ---
 
 # quera-workflow
+
+Workflow for ONE problem:
 
 1. **Pick the problem** — if the user gave a link or number, use it.
    Otherwise run `quera-pick-problem` (user logs in; bank filtered to
    most-solved unsolved problem; first row).
 2. **Create the skeleton** — `quera-create-problem` (steps 1-9; see
    `quera-parse-url` ... `quera-open-vscode`).
-3. **Commit the skeleton** — `git-status-and-history` →
-   `git-start-change-branch add p<N>` → `git-commit-changes -m "p<N>: add problem"`
-   → `git-finish-branch`.
+3. **Start the problem branch** — `git-status-and-history` →
+   `git-start-change-branch add p<N>`.
 4. **Solve** (only when the user explicitly asks) —
-   `git-start-change-branch solve p<N>` → `quera-implement-solution` →
-   `quera-run-tests` until all pass (add edge cases via `quera-add-edge-tests`).
-5. **Commit and push** — `git-commit-changes -m "p<N>: implement solution"` →
-   `git-finish-branch` (PR ends with the Claude Code attribution line).
+   `quera-implement-solution` → `quera-run-tests` until all pass
+   (add edge cases via `quera-add-edge-tests`).
+5. **Commit and push** — `git-commit-changes -m "p<N>: add problem and implement solution"`
+   (or `p<N>: add problem` for skeleton only) → `git-finish-branch`
+   (PR ends with the Claude Code attribution line).
 6. **Upload to Quera** (user's confirmation) — `quera-upload-submission`
    (the user logs in in the opened window) → `quera-confirm-acceptance`.
 7. **Result** —
    - ACCEPTED: the user merges the PR, then `git-sync-after-merge`.
-   - REJECTED: fix the code, `quera-run-tests`, repeat step 5; do not upload
-     again without the user's confirmation.
+   - REJECTED: fix the code, `quera-run-tests`, commit again on the same
+     branch and push; do not upload again without the user's confirmation.
+
+## چند مسئله (two or more problems)
+
+When the user says "۲ تا" / "چند تا" / "solve N problems":
+
+1. Repeat steps 1–7 once per problem, one branch and one PR per problem.
+2. After each accepted upload, re-run `quera-pick-problem` to choose the next
+   problem (the list changes; never reuse the previous number).
+3. Keep skeleton and solution on the SAME branch (`add/p<N>`) unless the
+   skeleton PR was already merged and synced (`git-sync-after-merge`), because
+   `start_change_branch solve p<N>` branches from `master`, where the
+   skeleton does not exist yet.
+4. Finish the current problem up to the commit/PR before starting the next
+   one (an uncommitted problem folder would be refused by
+   `start_change_branch`).
+5. Stop and report after each problem if the upload is rejected or the user
+   must merge PRs; do not spend more attempts without the user.
+6. At the end, list each problem with its branch/PR link and upload result.
 
 Rules: `git-branch-rules`, `git-commit-message-rules`, `git-forbidden-ops`,
 `quera-solution-policy`, `graphify-usage`.
