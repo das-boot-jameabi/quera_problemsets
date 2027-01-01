@@ -11,14 +11,20 @@ Workflow for ONE problem:
    Otherwise run `quera-pick-problem` (user logs in; bank filtered to
    most-solved unsolved problem; first row).
 2. **Create the skeleton** — `quera-create-problem` (steps 1-9; see
-   `quera-parse-url` ... `quera-open-vscode`).
-3. **Start the problem branch** — `git-status-and-history` →
-   `git-start-change-branch add p<N>`.
+   `quera-parse-url` ... `quera-open-vscode`). Do this AFTER step 3.
+3. **Start the problem branch BEFORE creating files** — `git-status-and-history`
+   → `git-start-change-branch add p<N>`. Order matters: `start_change_branch`
+   refuses a dirty working tree, so creating the skeleton first would block
+   the branch. Run step 3 before step 2 (clean tree on `master` is enough).
+   Then run step 2 on that branch.
 4. **Solve** (only when the user explicitly asks) —
    `quera-implement-solution` → `quera-run-tests` until all pass
    (add edge cases via `quera-add-edge-tests`).
-5. **Commit and push** — `git-commit-changes -m "p<N>: add problem and implement solution"`
-   (or `p<N>: add problem` for skeleton only) → `git-finish-branch`
+5. **Commit and push** — skeleton only: `git-commit-changes -p p<N> --no-test
+   -m "p<N>: add problem"` (the empty template cannot pass tests, so `--no-test`
+   is expected here); after the solution: `git-commit-changes -p p<N>
+   -m "p<N>: add problem and implement solution"` (tests must pass). Then
+   `git-finish-branch`
    (PR ends with the Claude Code attribution line).
 6. **Upload to Quera** (user's confirmation) — `quera-upload-submission`
    (the user logs in in the opened window) → `quera-confirm-acceptance`.
