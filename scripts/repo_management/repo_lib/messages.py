@@ -1,14 +1,27 @@
 """Commit message helpers: auto-subject and attribution trailer."""
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
 from . import changes as changes_mod
 from . import gitutil
 
-TRAILER = "Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
+# Every agent sets AGENT_MODEL (see AGENTS.md), e.g. "Claude Sonnet 5.5".
+MODEL_ENV = "AGENT_MODEL"
 TRAILER_RE = re.compile(r"^Co-Authored-By:", re.MULTILINE | re.IGNORECASE)
+
+
+def trailer() -> str:
+    """Co-Authored-By line for the model named in AGENT_MODEL; fails when unset."""
+    name = os.environ.get(MODEL_ENV, "").strip()
+    if not name:
+        raise ValueError(
+            f"{MODEL_ENV} is not set; set it to your model name (e.g. 'Claude Sonnet 5.5') "
+            "in .claude/settings.json env, or pass --no-trailer"
+        )
+    return f"Co-Authored-By: {name} <noreply@anthropic.com>"
 
 MAX_SUBJECT = 72
 
@@ -107,7 +120,7 @@ def finalize_message(subject: str, body: str | None = None, add_trailer: bool = 
     if body and body.strip():
         message += "\n\n" + body.strip()
     if add_trailer and not TRAILER_RE.search(message):
-        message += "\n\n" + TRAILER
+        message += "\n\n" + trailer()
     return message
 
 

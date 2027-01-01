@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import io
 import contextlib
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+# Commits in tests need a model name, the same way agents get one from settings
+os.environ.setdefault("AGENT_MODEL", "Claude Sonnet 5.5")
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[2]
 REPO_MGMT_DIR = SCRIPTS_DIR / "repo_management"
@@ -115,6 +120,19 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(changes.other_label("scripts/repo_management/commit_changes.py"), "scripts")
         self.assertEqual(changes.other_label("AGENTS.md"), "docs")
 
+    def test_untouched_template_is_not_an_implementation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            templates = base / "code_templates" / "cxx"
+            templates.mkdir(parents=True)
+            (templates / "main.cpp").write_text("// blank\n", encoding="utf-8")
+            problem = base / "p1" / "cxx"
+            problem.mkdir(parents=True)
+            (problem / "main.cpp").write_text("// blank\n", encoding="utf-8")
+            self.assertFalse(changes.has_implementation(base / "p1", base / "code_templates"))
+            (problem / "main.cpp").write_text("int main(){}\n", encoding="utf-8")
+            self.assertTrue(changes.has_implementation(base / "p1", base / "code_templates"))
+
     def test_needs_tests(self):
         self.assertTrue(changes.needs_tests([gitutil.Change(" M", "p1/cxx/main.cpp")]))
         self.assertTrue(changes.needs_tests([gitutil.Change(" M", "p1/tests/1.out")]))
@@ -124,10 +142,23 @@ class UnitTests(unittest.TestCase):
         msg = messages.finalize_message("p1: update")
         self.assertTrue(msg.startswith("p1: update\n\n"))
         self.assertEqual(msg.count("Co-Authored-By:"), 1)
-        with_trailer = messages.finalize_message("p1: update\n\n" + messages.TRAILER)
+        with_trailer = messages.finalize_message("p1: update\n\n" + messages.trailer())
         self.assertEqual(with_trailer.count("Co-Authored-By:"), 1)
         no_trailer = messages.finalize_message("p1: update", add_trailer=False)
         self.assertNotIn("Co-Authored-By:", no_trailer)
+
+    def test_trailer_uses_agent_model_env(self):
+        with mock.patch.dict(os.environ, {"AGENT_MODEL": "Claude Sonnet 5.5"}):
+            self.assertEqual(
+                messages.trailer(),
+                "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>",
+            )
+
+    def test_trailer_fails_without_agent_model(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(ValueError) as ctx:
+                messages.finalize_message("p1: update")
+        self.assertIn("AGENT_MODEL", str(ctx.exception))
 
     def test_validate_subject(self):
         self.assertIsNone(messages.validate_subject("p1: update"))
@@ -175,7 +206,7 @@ class SaveTests(TempRepo):
         log = self.log()
         self.assertIn("p1: add problem", log)
         message = git(["log", "-1", "--format=%B"], self.root)
-        self.assertIn("Co-Authored-By: Claude Haiku 5.5", message)
+        self.assertIn("Co-Authored-By: Claude Sonnet 5.5", message)
         self.assertIn("- p1: add problem", message)
         self.assertLess(message.index("- p1: add problem"), message.index("Co-Authored-By:"))
         self.assertEqual(git(["status", "--porcelain"], self.root).strip(), "")
