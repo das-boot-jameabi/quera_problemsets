@@ -1,0 +1,13 @@
+#!/bin/sh
+# Git hook (installed via core.hooksPath): refuse pushes to master/main.
+# Changes reach master through a pull request on GitHub.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/master|refs/heads/main)
+      echo "ERROR: pushing to $remote_ref directly is not allowed; open a pull request." >&2
+      echo "Use: python scripts/repo_management/finish_change_branch.py" >&2
+      exit 1
+      ;;
+  esac
+done
+exit 0

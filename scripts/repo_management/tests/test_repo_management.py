@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import contextlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,10 @@ import show_commit_history as history  # noqa: E402
 import show_repo_status as repo_status  # noqa: E402
 import commit_changes as save  # noqa: E402
 import undo_last_commit as undo  # noqa: E402
-from repo_lib import changes, gitutil, messages  # noqa: E402
+import start_change_branch as start  # noqa: E402
+import finish_change_branch as finish  # noqa: E402
+import agent_bash_guard  # noqa: E402
+from repo_lib import branches, changes, gitutil, messages  # noqa: E402
 
 
 def git(args: list[str], cwd: Path) -> str:
@@ -44,6 +48,8 @@ class TempRepo(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         git(["init", "-q"], self.root)
+        # Fixture work happens on a category branch, never on master
+        git(["symbolic-ref", "HEAD", "refs/heads/scripts/test-fixture"], self.root)
         git(["config", "user.name", "Test"], self.root)
         git(["config", "user.email", "test@example.com"], self.root)
         self.write("README.md", "root\n")
@@ -64,6 +70,9 @@ class TempRepo(unittest.TestCase):
         path = self.root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
+
+    def switch(self, branch: str):
+        git(["checkout", "-q", "-b", branch], self.root)
 
     def commit_all(self, message: str):
         git(["add", "-A"], self.root)
@@ -158,6 +167,7 @@ class SaveTests(TempRepo):
         self.assertIn("Nothing to commit", out)
 
     def test_save_passing_solution(self):
+        self.switch("add/p1")
         self.make_problem()
         rc, out = self.run_script(save, ["--problem", "p1"])
         self.assertEqual(rc, 0, out)
@@ -184,6 +194,7 @@ class SaveTests(TempRepo):
         self.assertIn("scripts: update", self.log().splitlines()[0])
 
     def test_failing_tests_abort_commit(self):
+        self.switch("add/p1")
         self.make_problem(expected="wrong\n")
         rc, out = self.run_script(save, [])
         self.assertEqual(rc, 1)
@@ -193,12 +204,14 @@ class SaveTests(TempRepo):
         self.assertIn("p1/", git(["status", "--porcelain"], self.root))
 
     def test_no_test_skips_failing_solution(self):
+        self.switch("add/p1")
         self.make_problem(expected="wrong\n")
         rc, out = self.run_script(save, ["--no-test"])
         self.assertEqual(rc, 0, out)
         self.assertIn("p1: add problem", self.log())
 
     def test_readme_only_change_skips_tests(self):
+        self.switch("add/p1")
         self.make_problem(expected="wrong\n")
         self.commit_all("add p1")
         self.write("p1/README.md", "updated\n")
@@ -207,6 +220,7 @@ class SaveTests(TempRepo):
         self.assertNotIn("Testing p1", out)
 
     def test_scaffold_without_implementation_commits(self):
+        self.switch("add/p9")
         self.write("p9/README.md", "problem\n")
         self.write("p9/tests/1.in", "1\n")
         self.write("p9/tests/1.out", "1\n")
@@ -215,6 +229,7 @@ class SaveTests(TempRepo):
         self.assertIn("p9: add problem", self.log())
 
     def test_problem_filter_excludes_other_changes(self):
+        self.switch("add/p1")
         self.make_problem("p1")
         self.make_problem("p2", solution="print(input())")
         rc, out = self.run_script(save, ["--problem", "p1"])
@@ -231,6 +246,7 @@ class SaveTests(TempRepo):
         self.assertIn("p999", out)
 
     def test_dry_run_does_not_commit_or_stage(self):
+        self.switch("add/p1")
         self.make_problem("p1")
         rc, out = self.run_script(save, ["--dry-run"])
         self.assertEqual(rc, 0, out)
@@ -269,6 +285,7 @@ class SaveTests(TempRepo):
         self.assertIn("Explain the change briefly.", message)
 
     def test_dry_run_shows_description(self):
+        self.switch("add/p1")
         self.make_problem()
         rc, out = self.run_script(save, ["--dry-run"])
         self.assertEqual(rc, 0, out)
@@ -297,8 +314,10 @@ class StatusHistoryUndoTests(TempRepo):
         self.assertIn("clean", out)
 
     def test_history_filters_by_problem(self):
+        self.switch("add/p1")
         self.make_problem("p1")
         self.run_script(save, [])
+        self.switch("scripts/history-check")
         self.write("scripts/a.py", "x\n")
         self.run_script(save, [])
         rc, out = self.run_script(history, ["1"])
@@ -307,6 +326,7 @@ class StatusHistoryUndoTests(TempRepo):
         self.assertNotIn("scripts: update", out)
 
     def test_undo_keeps_changes(self):
+        self.switch("add/p1")
         self.make_problem("p1")
         self.run_script(save, [])
         rc, out = self.run_script(undo, ["--dry-run"])
@@ -360,6 +380,190 @@ class CreateProblemCliTests(unittest.TestCase):
             self.assertIn("WARN", buf.getvalue())
         finally:
             open_vscode.find_code = orig
+
+
+class BranchRuleTests(unittest.TestCase):
+    def test_make_name_for_problem_and_topic(self):
+        self.assertEqual(branches.make_name("solve", "p280"), "solve/p280")
+        self.assertEqual(branches.make_name("solve", "280"), "solve/p280")
+        self.assertEqual(branches.make_name("docs", "agents-git"), "docs/agents-git")
+        with self.assertRaises(ValueError):
+            branches.make_name("solve", "abc")
+        with self.assertRaises(ValueError):
+            branches.make_name("docs", "Bad Topic")
+        with self.assertRaises(ValueError):
+            branches.make_name("random", "x")
+
+    def test_master_is_not_a_category(self):
+        self.assertTrue(branches.is_master("master"))
+        self.assertIsNone(branches.category_of("master"))
+
+    def test_solve_branch_allows_only_solution_files(self):
+        self.assertEqual(branches.scope_errors("solve/p1", ["p1/py/main.py"]), [])
+        self.assertTrue(branches.scope_errors("solve/p1", ["p1/tests/1.in"]))
+        self.assertTrue(branches.scope_errors("solve/p1", ["p2/py/main.py"]))
+        self.assertTrue(branches.scope_errors("solve/p1", ["scripts/a.py"]))
+
+    def test_tests_branch_allows_only_test_files(self):
+        self.assertEqual(branches.scope_errors("tests/p1", ["p1/tests/2.in"]), [])
+        self.assertTrue(branches.scope_errors("tests/p1", ["p1/py/main.py"]))
+
+    def test_add_branch_allows_whole_problem_folder(self):
+        self.assertEqual(
+            branches.scope_errors("add/p1", ["p1/README.md", "p1/py/main.py", "p1/tests/1.in"]),
+            [],
+        )
+        self.assertTrue(branches.scope_errors("add/p1", ["p2/README.md"]))
+
+    def test_scripts_and_docs_branches(self):
+        self.assertEqual(branches.scope_errors("scripts/x", ["scripts/repo_management/a.py"]), [])
+        self.assertEqual(branches.scope_errors("scripts/x", [".claude/settings.json"]), [])
+        self.assertTrue(branches.scope_errors("scripts/x", ["AGENTS.md"]))
+        self.assertEqual(branches.scope_errors("docs/x", ["AGENTS.md"]), [])
+        self.assertTrue(branches.scope_errors("docs/x", ["scripts/a.py"]))
+        self.assertTrue(branches.scope_errors("docs/x", ["p1/README.md"]))
+
+    def test_unknown_branch_name_is_refused(self):
+        self.assertTrue(branches.scope_errors("feature/stuff", ["AGENTS.md"]))
+
+
+class BranchGuardTests(TempRepo):
+    def test_commit_on_master_is_refused(self):
+        git(["checkout", "-q", "-b", "master"], self.root)  # fixture branch is master here
+        self.make_problem("p1")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 1)
+        self.assertIn("refusing to commit on master", out)
+
+    def test_wrong_category_is_refused(self):
+        self.switch("solve/p1")
+        self.write("scripts/a.py", "x\n")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 1)
+        self.assertIn("must not change", out)
+        self.assertNotIn("scripts:", self.log().splitlines()[0])
+
+
+class BranchScriptTests(TempRepo):
+    def setUp(self):
+        super().setUp()
+        # Fixture: master (the initial commit from TempRepo), and a bare origin for pushes
+        git(["checkout", "-q", "-b", "master"], self.root)
+        self._bare = tempfile.mkdtemp()
+        git(["init", "-q", "--bare", self._bare], self.root)
+        git(["remote", "add", "origin", self._bare], self.root)
+        git(["push", "-q", "-u", "origin", "master"], self.root)
+
+    def tearDown(self):
+        shutil.rmtree(self._bare, ignore_errors=True)
+        super().tearDown()
+
+    def test_start_creates_branch_from_master(self):
+        rc, out = self.run_script(start, ["solve", "p280"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(gitutil.current_branch(self.root), "solve/p280")
+
+    def test_start_refuses_dirty_tree(self):
+        self.write("dirty.txt", "x\n")
+        rc, out = self.run_script(start, ["solve", "p280"])
+        self.assertEqual(rc, 1)
+        self.assertIn("uncommitted changes", out)
+
+    def test_start_refuses_existing_branch(self):
+        self.run_script(start, ["solve", "p280"])
+        git(["checkout", "-q", "master"], self.root)
+        rc, out = self.run_script(start, ["solve", "p280"])
+        self.assertEqual(rc, 1)
+        self.assertIn("already exists", out)
+
+    def test_finish_pushes_and_sync_cleans_up(self):
+        self.run_script(start, ["add", "p1"])
+        self.make_problem("p1")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_script(finish, [])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Pushed add/p1 to origin", out)
+        # Not merged yet: sync must refuse
+        rc, out = self.run_script(finish, ["--sync"])
+        self.assertEqual(rc, 1)
+        self.assertIn("not merged", out)
+        # Simulate the PR being merged on the remote
+        git(["checkout", "-q", "master"], self.root)
+        git(["merge", "-q", "--ff-only", "add/p1"], self.root)
+        git(["push", "-q", "origin", "master"], self.root)
+        git(["checkout", "-q", "add/p1"], self.root)
+        rc, out = self.run_script(finish, ["--sync"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(gitutil.current_branch(self.root), "master")
+        self.assertFalse(gitutil.branch_exists("add/p1", self.root))
+
+    def test_finish_refuses_master(self):
+        rc, out = self.run_script(finish, [])
+        self.assertEqual(rc, 1)
+        self.assertIn("you are on master", out)
+
+    def test_pull_request_url_from_remote(self):
+        self.assertEqual(
+            finish.pull_request_url("https://github.com/owner/repo.git", "solve/p1"),
+            "https://github.com/owner/repo/compare/solve/p1?expand=1",
+        )
+        self.assertIsNone(finish.pull_request_url("/local/path", "solve/p1"))
+
+
+class AgentGuardTests(unittest.TestCase):
+    def test_direct_git_and_gh_are_denied(self):
+        for cmd in [
+            "git status",
+            "git commit -m x",
+            "cd /d/x && git push",
+            "echo hi; git log",
+            "gh pr create",
+            "bash -c \"git add -A\"",
+            "cmd /c git status",
+        ]:
+            self.assertTrue(agent_bash_guard.violates(cmd), cmd)
+
+    def test_scripts_and_normal_commands_are_allowed(self):
+        for cmd in [
+            "python scripts/repo_management/commit_changes.py -m \"p1: x\"",
+            "python scripts/repo_management/start_change_branch.py solve p280",
+            "grep -rn 'git' scripts",
+            "echo \"fix git handling\"",
+            "python scripts/problem_testing/run_problem_tests.py p280",
+        ]:
+            self.assertFalse(agent_bash_guard.violates(cmd), cmd)
+
+    def test_decide_returns_deny_only_for_bash_git(self):
+        deny = agent_bash_guard.decide({"tool_name": "Bash", "tool_input": {"command": "git status"}})
+        self.assertEqual(deny["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIsNone(agent_bash_guard.decide({"tool_name": "Read", "tool_input": {}}))
+        self.assertIsNone(agent_bash_guard.decide(
+            {"tool_name": "Bash", "tool_input": {"command": "python scripts/repo_management/show_repo_status.py"}}
+        ))
+
+
+class GitHookTests(TempRepo):
+    HOOKS = str(SCRIPTS_DIR / "repo_management" / "git_hooks")
+
+    def test_pre_commit_blocks_commit_on_master(self):
+        git(["checkout", "-q", "-b", "master"], self.root)
+        git(["config", "core.hooksPath", self.HOOKS], self.root)
+        self.write("p1/py/main.py", "x\n")
+        git(["add", "-A"], self.root)
+        proc = subprocess.run(["git", "commit", "-q", "-m", "try"], cwd=self.root,
+                              capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("not allowed", proc.stderr)
+
+    def test_pre_commit_allows_commit_on_change_branch(self):
+        self.switch("solve/p1")
+        git(["config", "core.hooksPath", self.HOOKS], self.root)
+        self.write("p1/py/main.py", "x\n")
+        git(["add", "-A"], self.root)
+        proc = subprocess.run(["git", "commit", "-q", "-m", "ok"], cwd=self.root,
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 if __name__ == "__main__":
