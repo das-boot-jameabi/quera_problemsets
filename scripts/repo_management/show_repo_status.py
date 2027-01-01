@@ -2,7 +2,7 @@
 """Show the repository state grouped by problem.
 
 Usage:
-    python scripts/repo_status.py
+    python scripts/repo_management/show_repo_status.py
 """
 from __future__ import annotations
 
@@ -10,12 +10,12 @@ import sys
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
-ROOT = SCRIPTS_DIR.parent
+ROOT = SCRIPTS_DIR.parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from repo import changes as changes_mod  # noqa: E402
-from repo import gitutil  # noqa: E402
+from repo_lib import changes as changes_mod  # noqa: E402
+from repo_lib import gitutil  # noqa: E402
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
@@ -70,12 +70,12 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         print("\nNext:")
         first_problem = next(iter(problem_groups), None)
         if first_problem:
-            print(f"  python scripts/save.py --problem {first_problem} -m \"{first_problem}: ...\"")
+            print(f"  python scripts/repo_management/commit_changes.py --problem {first_problem} -m \"{first_problem}: ...\"")
             total_in_first = len(problem_groups[first_problem])
             if total_in_first < len(all_changes):
-                print("  python scripts/save.py   # commit everything changed")
+                print("  python scripts/repo_management/commit_changes.py   # commit everything changed")
         else:
-            print("  python scripts/save.py -m \"scripts: ...\"")
+            print("  python scripts/repo_management/commit_changes.py -m \"scripts: ...\"")
         return 0
     except gitutil.GitError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

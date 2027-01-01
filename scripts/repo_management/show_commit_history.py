@@ -2,9 +2,9 @@
 """Show commit history, optionally for one problem.
 
 Usage:
-    python scripts/history.py
-    python scripts/history.py p3429
-    python scripts/history.py 3429 -n 5 --stat
+    python scripts/repo_management/show_commit_history.py
+    python scripts/repo_management/show_commit_history.py p3429
+    python scripts/repo_management/show_commit_history.py 3429 -n 5 --stat
 """
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ import sys
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
-ROOT = SCRIPTS_DIR.parent
+ROOT = SCRIPTS_DIR.parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from repo import changes as changes_mod  # noqa: E402
-from repo import gitutil  # noqa: E402
+from repo_lib import changes as changes_mod  # noqa: E402
+from repo_lib import gitutil  # noqa: E402
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:

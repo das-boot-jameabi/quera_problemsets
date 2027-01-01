@@ -40,7 +40,7 @@ def normalize_lang(name: str) -> str:
         supported = ", ".join(sorted(set(LANG_ALIASES.values())))
         raise ValueError(
             f"Unknown language {name!r}; supported: {supported} "
-            "(add new ones to scripts/steps/copy_template.py and scripts/test.py)"
+            "(add new ones to scripts/problem_setup/steps/copy_template.py and scripts/problem_testing/run_problem_tests.py)"
         )
     return LANG_ALIASES[key]
 

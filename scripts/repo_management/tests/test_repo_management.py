@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for the repository management scripts (scripts/save.py, undo.py, ...).
+"""Tests for the repository management scripts (scripts/repo_management/commit_changes.py, undo.py, ...).
 
 Run directly:
-    python scripts/test_repo_tools.py
+    python scripts/repo_management/tests/test_repo_management.py
 """
 from __future__ import annotations
 
@@ -14,15 +14,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPTS_DIR = Path(__file__).resolve().parent
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
+SCRIPTS_DIR = Path(__file__).resolve().parents[2]
+REPO_MGMT_DIR = SCRIPTS_DIR / "repo_management"
+PROBLEM_SETUP_DIR = SCRIPTS_DIR / "problem_setup"
+PROBLEM_TESTING_DIR = SCRIPTS_DIR / "problem_testing"
+for _d in (REPO_MGMT_DIR, PROBLEM_SETUP_DIR):
+    if str(_d) not in sys.path:
+        sys.path.insert(0, str(_d))
 
-import history  # noqa: E402
-import repo_status  # noqa: E402
-import save  # noqa: E402
-import undo  # noqa: E402
-from repo import changes, gitutil, messages  # noqa: E402
+import show_commit_history as history  # noqa: E402
+import show_repo_status as repo_status  # noqa: E402
+import commit_changes as save  # noqa: E402
+import undo_last_commit as undo  # noqa: E402
+from repo_lib import changes, gitutil, messages  # noqa: E402
 
 
 def git(args: list[str], cwd: Path) -> str:
@@ -46,8 +50,10 @@ class TempRepo(unittest.TestCase):
         self.write("scripts/placeholder.txt", "x\n")
         # Use the real test runner for temp problems
         (self.root / "scripts").mkdir(exist_ok=True)
-        (self.root / "scripts" / "test.py").write_text(
-            (SCRIPTS_DIR / "test.py").read_text(encoding="utf-8"), encoding="utf-8",
+        (self.root / "scripts" / "problem_testing").mkdir(parents=True, exist_ok=True)
+        (self.root / "scripts" / "problem_testing" / "run_problem_tests.py").write_text(
+            (PROBLEM_TESTING_DIR / "run_problem_tests.py").read_text(encoding="utf-8"),
+            encoding="utf-8",
         )
         self.commit_all("initial")
 
@@ -91,13 +97,13 @@ class UnitTests(unittest.TestCase):
         cs = [
             gitutil.Change(" M", "p3429/cxx/main.cpp"),
             gitutil.Change("??", "p280/tests/1.in"),
-            gitutil.Change(" M", "scripts/save.py"),
+            gitutil.Change(" M", "scripts/repo_management/commit_changes.py"),
             gitutil.Change(" M", "AGENTS.md"),
         ]
         problems, others = changes.group_changes(cs)
         self.assertEqual(list(problems), ["p280", "p3429"])
-        self.assertEqual([c.path for c in others], ["scripts/save.py", "AGENTS.md"])
-        self.assertEqual(changes.other_label("scripts/save.py"), "scripts")
+        self.assertEqual([c.path for c in others], ["scripts/repo_management/commit_changes.py", "AGENTS.md"])
+        self.assertEqual(changes.other_label("scripts/repo_management/commit_changes.py"), "scripts")
         self.assertEqual(changes.other_label("AGENTS.md"), "docs")
 
     def test_needs_tests(self):
@@ -133,15 +139,15 @@ class UnitTests(unittest.TestCase):
 
     def test_auto_body_other_lines(self):
         others = [
-            gitutil.Change(" M", "scripts/save.py"),
-            gitutil.Change(" M", "scripts/repo/messages.py"),
+            gitutil.Change(" M", "scripts/repo_management/commit_changes.py"),
+            gitutil.Change(" M", "scripts/repo_management/repo_lib/messages.py"),
             gitutil.Change(" M", "AGENTS.md"),
         ]
         body = messages.auto_body({}, others, root=Path(tempfile.gettempdir()))
         self.assertEqual(
             body,
             "- docs: update AGENTS.md\n"
-            "- scripts: update save.py, repo/messages.py",
+            "- scripts: update repo_management/commit_changes.py, repo_management/repo_lib/messages.py",
         )
 
 
@@ -283,7 +289,7 @@ class StatusHistoryUndoTests(TempRepo):
         self.assertEqual(rc, 0, out)
         self.assertIn("p1 [new problem]", out)
         self.assertIn("p1/py/main.py", out)
-        self.assertIn("scripts/save.py --problem p1", out)
+        self.assertIn("scripts/repo_management/commit_changes.py --problem p1", out)
 
     def test_status_clean(self):
         rc, out = self.run_script(repo_status, [])

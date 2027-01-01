@@ -14,20 +14,20 @@
 - `p<شماره>/README.md` ← صورت مسئله عیناً از Quera (نمونهٔ مرجع: `p3537/README.md`)
 - `p<شماره>/tests/<N>.in` و `<N>.out` ← تست‌ها (شمارهٔ نمونه در README همان شمارهٔ تست است؛ نمونهٔ بدون شماره `1` می‌شود)
 - `p<شماره>/<زبان>/main.<ext>` ← کد حل (ابتدا از قالب خالی `code_templates/` کپی می‌شود)
-- `scripts/create_problem.py` ← ساخت ساختار مسئله؛ `scripts/test.py` ← اجرای تست‌ها
+- `scripts/problem_setup/create_problem.py` ← ساخت ساختار مسئله؛ `scripts/problem_testing/run_problem_tests.py` ← اجرای تست‌ها
 
 ## وقتی کاربر لینک مسئله را می‌فرستد
 
 بدون پرسش بیشتر اجرا کن:
 
 ```bash
-python scripts/create_problem.py "https://quera.org/problemset/<شماره>/"
+python scripts/problem_setup/create_problem.py "https://quera.org/problemset/<شماره>/"
 ```
 
 - زبان پیش‌فرض C++ است. زبان دیگر: `--lang py` (یا `c`، `cxx`، `ts`، `go`، `rs`، `js`، `java`؛ چندتایی: `--lang py,cxx`).
 - `--html <path>` برای استفاده از HTML ذخیره‌شده به‌جای دانلود.
 - گزینه‌ای برای باز نکردن VS Code وجود ندارد؛ مرحلهٔ باز کردن VS Code همیشه اجرا می‌شود و اگر شکست بخورد اسکریپت با کد خروج ۱ و پیام خطا تمام می‌شود.
-- اسکریپت به‌ترتیب مراحل زیر را اجرا می‌کند؛ هر مرحله یک ماژول جدا در `scripts/steps/` است:
+- اسکریپت به‌ترتیب مراحل زیر را اجرا می‌کند؛ هر مرحله یک ماژول جدا در `scripts/problem_setup/steps/` است:
   1. `parse_url.py` — استخراج شمارهٔ مسئله از لینک
   2. `fetch_page.py` — دانلود صفحهٔ مسئله با curl
   3. `extract_readme.py` — تبدیل HTML به قالب README
@@ -46,13 +46,13 @@ python scripts/create_problem.py "https://quera.org/problemset/<شماره>/"
 
 - فقط با درخواست صریح کاربر.
 - کد را در همان فایل قالب‌کپی‌شده بنویس و ساختار پوشه‌ها را تغییر نده.
-- بعد از پیاده‌سازی تست‌ها را اجرا کن و تا پاس شدن همه ادامه بده: `python scripts/test.py p<شماره>`
+- بعد از پیاده‌سازی تست‌ها را اجرا کن و تا پاس شدن همه ادامه بده: `python scripts/problem_testing/run_problem_tests.py p<شماره>`
 - کد را در پاسخ خلاصه نکن؛ مسیر فایل و نتیجهٔ تست‌ها را بگو.
 
 ## اجرای تست‌ها
 
 ```bash
-python scripts/test.py p<شماره>
+python scripts/problem_testing/run_problem_tests.py p<شماره>
 ```
 
 گزینه‌ها: `--lang cxx`، `--timeout 5`، `--strict`، `--verbose`. کد خروج: ۰ = همه پاس، ۱ = تست ناموفق، ۲ = خطای راه‌اندازی.
@@ -62,8 +62,8 @@ python scripts/test.py p<شماره>
 - متن صورت مسئله و نمونه‌ها عیناً از Quera کپی می‌شوند؛ نه بازنویسی، نه خلاصه‌سازی.
 - افزودن چند تست لبه (حداقل/حداکثر مقادیر مجاز و ...) با محاسبهٔ دقیق خروجی تشویق می‌شود.
 - قالب‌های خالی در `code_templates/` و راهنمایشان در `code_templates/README.md` است.
-- برای زبان جدید: `scripts/steps/copy_template.py` و `scripts/test.py` را به‌روز کن.
-- جزئیات قواعد README و استخراج در `scripts/steps/extract_readme.py` است.
+- برای زبان جدید: `scripts/problem_setup/steps/copy_template.py` و `scripts/problem_testing/run_problem_tests.py` را به‌روز کن.
+- جزئیات قواعد README و استخراج در `scripts/problem_setup/steps/extract_readme.py` است.
 
 ## گیت
 
@@ -71,19 +71,19 @@ python scripts/test.py p<شماره>
 
 | کار | دستور |
 |---|---|
-| دیدن وضعیت مخزن (تغییرها به‌تفکیک مسئله) | `python scripts/repo_status.py` |
-| ثبت تغییرات (تست + stage + کامیت) | `python scripts/save.py -m "p<شماره>: <توضیح>"` |
-| ثبت با توضیح دلخواه (بدنهٔ کامیت) | `python scripts/save.py -m "p<شماره>: ..." -d "Short English description."` |
-| تازه‌سازی خودکار پیام کامیت | `python scripts/save.py` |
-| فقط یک مسئله | `python scripts/save.py --problem p3429 -m "p3429: ..."` |
-| دیدن برنامه بدون ثبت | `python scripts/save.py --dry-run` |
-| تاریخچه | `python scripts/history.py` یا `python scripts/history.py p3429` |
-| برگرداندن آخرین کامیت (تغییرها می‌مانند) | `python scripts/undo.py` |
-| اعمال روی گیت‌هاب | `python scripts/save.py --push` |
+| دیدن وضعیت مخزن (تغییرها به‌تفکیک مسئله) | `python scripts/repo_management/show_repo_status.py` |
+| ثبت تغییرات (تست + stage + کامیت) | `python scripts/repo_management/commit_changes.py -m "p<شماره>: <توضیح>"` |
+| ثبت با توضیح دلخواه (بدنهٔ کامیت) | `python scripts/repo_management/commit_changes.py -m "p<شماره>: ..." -d "Short English description."` |
+| تازه‌سازی خودکار پیام کامیت | `python scripts/repo_management/commit_changes.py` |
+| فقط یک مسئله | `python scripts/repo_management/commit_changes.py --problem p3429 -m "p3429: ..."` |
+| دیدن برنامه بدون ثبت | `python scripts/repo_management/commit_changes.py --dry-run` |
+| تاریخچه | `python scripts/repo_management/show_commit_history.py` یا `python scripts/repo_management/show_commit_history.py p3429` |
+| برگرداندن آخرین کامیت (تغییرها می‌مانند) | `python scripts/repo_management/undo_last_commit.py` |
+| اعمال روی گیت‌هاب | `python scripts/repo_management/commit_changes.py --push` |
 
 رفتار `save.py`:
 - تغییرها را با `--problem` محدود می‌کند؛ بدون آن همهٔ تغییرها (شامل فایل‌های اسکریپت) انتخاب می‌شوند.
-- برای مسئله‌هایی که کد حل (`main.*`) یا تست‌هایشان تغییر کرده، `scripts/test.py` را اجرا می‌کند؛ **اگر تستی شکست بخورد کامیت نمی‌کند** (خروج ۱). `--no-test` برای رد کردن؛ تغییر فقط در README نیازی به تست ندارد، و مسئلهٔ بدون کد حل (اسکلت) هم کامیت می‌شود.
+- برای مسئله‌هایی که کد حل (`main.*`) یا تست‌هایشان تغییر کرده، `scripts/problem_testing/run_problem_tests.py` را اجرا می‌کند؛ **اگر تستی شکست بخورد کامیت نمی‌کند** (خروج ۱). `--no-test` برای رد کردن؛ تغییر فقط در README نیازی به تست ندارد، و مسئلهٔ بدون کد حل (اسکلت) هم کامیت می‌شود.
 - فقط فایل‌های انتخاب‌شده را stage می‌کند، عبارت `Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>` را به پیام اضافه می‌کند (مگر `--no-trailer`)، و در `--push` روی remote می‌فرستد (اگر remote نباشد، بدون خطا رد می‌شود).
 - هر کامیت علاوه بر عنوان، یک **توضیح کوتاه انگلیسی** (بدنه) هم دارد: از `-d "..."`، یا خط‌های بعدی `-m`، یا اگر داده نشود به‌صورت خودکار از روی تغییرها ساخته می‌شود (مثل `- p3429: update (cxx/main.cpp; 2 test(s))` یا `- scripts: update save.py`).
 - `undo.py` هرگز محتوای فایل‌ها را پاک نمی‌کند و اگر کامیت به upstream push شده باشد از undo امتناع می‌کند.
@@ -101,7 +101,7 @@ python scripts/test.py p<شماره>
 
 قبل از شروع کار روی مسئلهٔ جدید: `repo_status.py` و `history.py -n 5` را ببین؛ اگر تغییر ناخواسته‌ای هست که خودت ایجاد نکرده‌ای، دست نزن و به کاربر بگو.
 
-تست‌های خود اسکریپت‌ها: `python scripts/test_repo_tools.py`.
+تست‌های خود اسکریپت‌ها: `python scripts/repo_management/tests/test_repo_management.py`.
 
 ## graphify
 
