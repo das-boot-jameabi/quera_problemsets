@@ -1,0 +1,16 @@
+# Compiled binaries
+*.exe
+*.obj
+*.o
+*.a
+*.so
+*.dll
+*.class
+main
+
+# Python / tool caches
+__pycache__/
+*.pyc
+
+# Generated graphify output
+graphify-out/
