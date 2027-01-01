@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from . import changes as changes_mod
 from . import gitutil
@@ -41,6 +42,61 @@ def auto_subject(problem_groups: dict[str, list], others: list, root=None) -> st
         else:
             subject = f"chore: update {', '.join(labels)}"
     return subject
+
+
+def _problem_line(name: str, files: list, root) -> str:
+    """One English description line for a problem's changed files."""
+    is_new = all(not gitutil.in_head(c.path, root=root) for c in files)
+    solutions: list[str] = []
+    tests: set[str] = set()
+    readme = False
+    others: list[str] = []
+    for change in files:
+        path = change.path.replace("\\", "/")
+        if changes_mod.IMPLEMENTATION_RE.match(path):
+            solutions.append(path.split("/", 1)[1])
+        elif changes_mod.TEST_RE.match(path):
+            tests.add(Path(path).stem)
+        elif path == f"{name}/README.md":
+            readme = True
+        else:
+            others.append(path.split("/", 1)[1] if "/" in path else path)
+    parts: list[str] = []
+    if solutions:
+        parts.append(", ".join(sorted(set(solutions))))
+    if tests:
+        parts.append(f"{len(tests)} test(s)")
+    if readme:
+        parts.append("README")
+    parts.extend(sorted(set(others)))
+    verb = "add problem" if is_new else "update"
+    detail = f" ({'; '.join(parts)})" if parts else ""
+    return f"- {name}: {verb}{detail}"
+
+
+def _other_lines(others: list) -> list[str]:
+    """One English description line per non-problem label."""
+    grouped: dict[str, list[str]] = {}
+    for change in others:
+        label = changes_mod.other_label(change.path)
+        grouped.setdefault(label, []).append(change.path.replace("\\", "/"))
+    lines: list[str] = []
+    for label in sorted(grouped):
+        shown: list[str] = []
+        for path in grouped[label]:
+            first, _, rest = path.partition("/")
+            shown.append(rest if first == label and rest else path)
+        lines.append(f"- {label}: update {', '.join(shown)}")
+    return lines
+
+
+def auto_body(problem_groups: dict[str, list], others: list, root=None) -> str:
+    """Build a short English description body for a commit."""
+    if root is None:
+        root = gitutil.ROOT
+    lines = [_problem_line(name, files, root) for name, files in problem_groups.items()]
+    lines += _other_lines(others)
+    return "\n".join(lines)
 
 
 def finalize_message(subject: str, body: str | None = None, add_trailer: bool = True) -> str:

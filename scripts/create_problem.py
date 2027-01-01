@@ -4,7 +4,6 @@
 Usage:
     python scripts/create_problem.py "https://quera.org/problemset/3537/"
     python scripts/create_problem.py 3537 --lang py
-    python scripts/create_problem.py 3537 --no-code
     python scripts/create_problem.py 3537 --html page.html
 
 Steps (each one is a separate module in scripts/steps/):
@@ -16,7 +15,7 @@ Steps (each one is a separate module in scripts/steps/):
     6. copy_template  - copy the empty code template (never overwrites)
     7. parse_examples - extract sample tests from README.md
     8. write_tests    - write p<N>/tests/<name>.in/.out (never overwrites)
-    9. open_vscode    - open the problem folder in VS Code (skipped with --no-code)
+    9. open_vscode    - open the problem folder in VS Code (always runs; failure is an error)
 """
 from __future__ import annotations
 
@@ -60,10 +59,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--html", metavar="PATH",
         help="Read the problem page HTML from a local file instead of downloading it",
-    )
-    parser.add_argument(
-        "--no-code", action="store_true",
-        help="Do not open VS Code after creating the structure",
     )
     args = parser.parse_args(argv)
 
@@ -124,11 +119,16 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print("  WARN: no sample tests found in README.md")
 
-        # 9. open_vscode
-        if args.no_code:
-            print("  VS Code: skipped (--no-code)")
-        elif open_vscode.open_in_vscode(problem_dir):
+        # 9. open_vscode (mandatory: there is deliberately no flag to skip it)
+        if open_vscode.open_in_vscode(problem_dir):
             print("  VS Code: opened")
+        else:
+            print(
+                "ERROR: problem files were created, but VS Code could not be opened. "
+                "Fix the VS Code CLI (`code`) and open the folder manually.",
+                file=sys.stderr,
+            )
+            return 1
 
         return 0
     except Exception as exc:  # noqa: BLE001

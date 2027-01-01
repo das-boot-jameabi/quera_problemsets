@@ -4,6 +4,7 @@
 Usage:
     python scripts/save.py
     python scripts/save.py -m "p3429: implement solution"
+    python scripts/save.py -m "p3429: fix edge case" -d "Handle empty input without crashing."
     python scripts/save.py --problem p3429 -m "p3429: fix edge case"
     python scripts/save.py --problem p3429 --no-test
     python scripts/save.py --dry-run
@@ -14,7 +15,8 @@ What it does:
     2. Optionally restricts them to the given --problem folders.
     3. Runs scripts/test.py for every touched problem whose solution or tests
        changed; aborts (exit 1) if any test fails, unless --no-test.
-    4. Builds the commit message (uses -m, or an automatic subject).
+    4. Builds the commit message: subject (-m or automatic) plus a short
+       English description body (-d, a multi-line -m, or automatic).
     5. Stages ONLY the selected files and commits with the attribution trailer.
     6. With --push, pushes the current branch (skipped when no remote exists).
 
@@ -70,7 +72,11 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(
         description="Test, stage and commit changes (the recommended way to commit)",
     )
-    parser.add_argument("-m", "--message", help="commit message (default: generated)")
+    parser.add_argument("-m", "--message", help="commit subject (default: generated)")
+    parser.add_argument(
+        "-d", "--description",
+        help="short English commit description/body (default: generated from the changes)",
+    )
     parser.add_argument(
         "-p", "--problem", action="append", default=None,
         help="only commit changes for this problem (e.g. p3429 or 3429); repeatable",
@@ -104,11 +110,21 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         selected += selected_others
         selected.sort(key=lambda c: changes_mod.natural_key(c.path))
 
-        # Build the commit message
+        # Build the commit message (subject + short English description body)
         if args.message:
-            subject = args.message.strip()
+            raw_message = args.message.strip()
+            subject_part, _, inline_body = raw_message.partition("\n")
+            subject = subject_part.strip()
+            inline_body = inline_body.strip()
         else:
             subject = messages.auto_subject(selected_problems, selected_others, root=root)
+            inline_body = ""
+        if args.description is not None:
+            body = args.description.strip()
+        elif inline_body:
+            body = inline_body
+        else:
+            body = messages.auto_body(selected_problems, selected_others, root=root)
         warning = messages.validate_subject(subject)
         if warning:
             print(f"  note: {warning}")
@@ -131,6 +147,10 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         if args.dry_run:
             print("\nDry run — nothing staged or committed.")
             print(f"  subject: {subject}")
+            if body:
+                print("  description:")
+                for line in body.splitlines():
+                    print(f"    {line}")
             for name, _, mode in test_plan:
                 label = {
                     "run": "tests would run",
@@ -164,7 +184,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         # Stage only the selected paths and commit
         gitutil.stage([c.path for c in selected], root=root)
         message = messages.finalize_message(
-            subject, add_trailer=not args.no_trailer,
+            subject, body=body, add_trailer=not args.no_trailer,
         )
         commit_hash = gitutil.commit(message, root=root)
         first_line = message.splitlines()[0]

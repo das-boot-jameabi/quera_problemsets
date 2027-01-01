@@ -118,6 +118,32 @@ class UnitTests(unittest.TestCase):
         self.assertIsNone(messages.validate_subject("p1: update"))
         self.assertIsNotNone(messages.validate_subject("x" * 80))
 
+    def test_auto_body_problem_lines(self):
+        groups = {
+            "p1": [
+                gitutil.Change("??", "p1/cxx/main.cpp"),
+                gitutil.Change("??", "p1/tests/1.in"),
+                gitutil.Change("??", "p1/tests/1.out"),
+                gitutil.Change("??", "p1/README.md"),
+            ],
+        }
+        # Nothing in HEAD -> new problem
+        body = messages.auto_body(groups, [], root=Path(tempfile.gettempdir()))
+        self.assertEqual(body, "- p1: add problem (cxx/main.cpp; 1 test(s); README)")
+
+    def test_auto_body_other_lines(self):
+        others = [
+            gitutil.Change(" M", "scripts/save.py"),
+            gitutil.Change(" M", "scripts/repo/messages.py"),
+            gitutil.Change(" M", "AGENTS.md"),
+        ]
+        body = messages.auto_body({}, others, root=Path(tempfile.gettempdir()))
+        self.assertEqual(
+            body,
+            "- docs: update AGENTS.md\n"
+            "- scripts: update save.py, repo/messages.py",
+        )
+
 
 class SaveTests(TempRepo):
     def test_nothing_to_commit(self):
@@ -134,6 +160,8 @@ class SaveTests(TempRepo):
         self.assertIn("p1: add problem", log)
         message = git(["log", "-1", "--format=%B"], self.root)
         self.assertIn("Co-Authored-By: Claude Haiku 5.5", message)
+        self.assertIn("- p1: add problem", message)
+        self.assertLess(message.index("- p1: add problem"), message.index("Co-Authored-By:"))
         self.assertEqual(git(["status", "--porcelain"], self.root).strip(), "")
 
         # Second save on an existing problem says "update"
@@ -213,6 +241,34 @@ class SaveTests(TempRepo):
         self.assertIn("scripts: custom", message)
         self.assertNotIn("Co-Authored-By:", message)
 
+    def test_explicit_description_overrides_auto_body(self):
+        self.write("scripts/a.py", "x\n")
+        rc, out = self.run_script(
+            save, ["-m", "scripts: custom", "-d", "Add a small helper script."],
+        )
+        self.assertEqual(rc, 0, out)
+        message = git(["log", "-1", "--format=%B"], self.root)
+        self.assertIn("Add a small helper script.", message)
+        self.assertNotIn("- scripts: update", message)
+
+    def test_multiline_message_body_is_kept(self):
+        self.write("scripts/a.py", "x\n")
+        rc, out = self.run_script(
+            save, ["-m", "scripts: custom\n\nExplain the change briefly."],
+        )
+        self.assertEqual(rc, 0, out)
+        subject = git(["log", "-1", "--format=%s"], self.root).strip()
+        self.assertEqual(subject, "scripts: custom")
+        message = git(["log", "-1", "--format=%B"], self.root)
+        self.assertIn("Explain the change briefly.", message)
+
+    def test_dry_run_shows_description(self):
+        self.make_problem()
+        rc, out = self.run_script(save, ["--dry-run"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("description:", out)
+        self.assertIn("- p1: add problem", out)
+
     def test_push_without_remote_is_skipped(self):
         self.write("scripts/a.py", "x\n")
         rc, out = self.run_script(save, ["--push"])
@@ -278,6 +334,26 @@ class StatusHistoryUndoTests(TempRepo):
         finally:
             import shutil
             shutil.rmtree(bare, ignore_errors=True)
+
+
+class CreateProblemCliTests(unittest.TestCase):
+    def test_no_code_flag_is_removed(self):
+        import create_problem
+        with self.assertRaises(SystemExit):
+            with contextlib.redirect_stderr(io.StringIO()):
+                create_problem.main(["999999", "--no-code"])
+
+    def test_open_vscode_missing_code_returns_false(self):
+        from steps import open_vscode
+        orig = open_vscode.find_code
+        open_vscode.find_code = lambda: None
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertFalse(open_vscode.open_in_vscode(Path(tempfile.gettempdir())))
+            self.assertIn("WARN", buf.getvalue())
+        finally:
+            open_vscode.find_code = orig
 
 
 if __name__ == "__main__":
