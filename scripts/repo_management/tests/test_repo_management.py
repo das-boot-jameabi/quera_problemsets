@@ -469,6 +469,15 @@ class BranchScriptTests(TempRepo):
         self.assertEqual(rc, 1)
         self.assertIn("uncommitted changes", out)
 
+    def test_start_carry_moves_dirty_tree_to_new_branch(self):
+        self.write("dirty.txt", "x\n")
+        rc, out = self.run_script(start, ["--carry", "solve", "p280"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(gitutil.current_branch(self.root), "solve/p280")
+        self.assertTrue((self.root / "dirty.txt").is_file())
+        stashes, _ = gitutil.run_git(["stash", "list"], root=self.root)
+        self.assertEqual(stashes.strip(), "")
+
     def test_start_refuses_existing_branch(self):
         self.run_script(start, ["solve", "p280"])
         git(["checkout", "-q", "master"], self.root)

@@ -40,6 +40,10 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description="Create a change branch from master")
     parser.add_argument("category", choices=sorted(branches.NAME_RULES))
     parser.add_argument("name", help="problem (p280 or 280) or topic (reorganize-folders)")
+    parser.add_argument(
+        "--carry", action="store_true",
+        help="carry uncommitted changes onto the new branch instead of refusing",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -47,10 +51,10 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
             raise gitutil.GitError(f"not a git repository: {root}")
         branch = branches.make_name(args.category, args.name)
 
-        if gitutil.get_changes(root):
+        if gitutil.get_changes(root) and not args.carry:
             raise gitutil.GitError(
                 "working tree has uncommitted changes; commit or finish them first "
-                "(python scripts/repo_management/commit_changes.py)"
+                "(python scripts/repo_management/commit_changes.py), or pass --carry"
             )
         if gitutil.branch_exists(branch, root):
             raise gitutil.GitError(f"branch {branch} already exists")
