@@ -35,7 +35,8 @@ Workflow for ONE problem:
 
 ## چند مسئله (two or more problems)
 
-When the user says "۲ تا" / "چند تا" / "solve N problems":
+When the user says "۲ تا" / "چند تا" / "solve N problems", use the skill
+`quera-multi-problem` (it has the full loop). The notes below are its summary:
 
 1. Repeat steps 1–7 once per problem, one branch and one PR per problem.
 2. After each accepted upload, re-run `quera-pick-problem` to choose the next
