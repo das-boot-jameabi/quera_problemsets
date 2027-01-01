@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python scripts/repo_management/*)",
+      "Bash(python scripts/problem_setup/*)",
+      "Bash(python scripts/problem_testing/*)",
+      "Bash(python scripts/repo_management/tests/*)"
+    ],
+    "deny": [
+      "Bash(git:*)",
+      "Bash(gh:*)",
+      "Edit(.git/**)",
+      "Write(.git/**)",
+      "Edit(.claude/settings*.json)",
+      "Write(.claude/settings*.json)",
+      "Edit(scripts/repo_management/git_hooks/**)",
+      "Write(scripts/repo_management/git_hooks/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python scripts/repo_management/agent_bash_guard.py"
+          }
+        ]
+      }
+    ]
+  }
+}

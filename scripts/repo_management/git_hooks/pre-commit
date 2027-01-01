@@ -1,0 +1,12 @@
+#!/bin/sh
+# Git hook (installed via core.hooksPath): refuse commits on master/main.
+# Change branches are created with start_change_branch.py.
+branch=$(git symbolic-ref --short -q HEAD)
+case "$branch" in
+  master|main)
+    echo "ERROR: commits on '$branch' are not allowed." >&2
+    echo "Start a change branch first: python scripts/repo_management/start_change_branch.py <category> <name>" >&2
+    exit 1
+    ;;
+esac
+exit 0

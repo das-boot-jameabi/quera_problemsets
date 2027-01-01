@@ -2,11 +2,11 @@
 """Create the folder structure for a Quera problem.
 
 Usage:
-    python scripts/create_problem.py "https://quera.org/problemset/3537/"
-    python scripts/create_problem.py 3537 --lang py
-    python scripts/create_problem.py 3537 --html page.html
+    python scripts/problem_setup/create_problem.py "https://quera.org/problemset/3537/"
+    python scripts/problem_setup/create_problem.py 3537 --lang py
+    python scripts/problem_setup/create_problem.py 3537 --html page.html
 
-Steps (each one is a separate module in scripts/steps/):
+Steps (each one is a separate module in scripts/problem_setup/steps/):
     1. parse_url      - problem number from URL/number
     2. fetch_page     - download the problem page HTML (skipped with --html)
     3. extract_readme - convert HTML to README.md content
@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
-ROOT = SCRIPTS_DIR.parent
+ROOT = SCRIPTS_DIR.parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 

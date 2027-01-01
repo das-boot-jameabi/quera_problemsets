@@ -9,7 +9,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 
 
 class GitError(RuntimeError):
@@ -188,3 +188,26 @@ def push_branch(root: Path = ROOT) -> str:
     else:
         run_git(["push", "-u", remote, "HEAD"], root=root)
     return f"pushed {branch} to {remote}"
+
+
+def branch_exists(branch: str, root: Path = ROOT) -> bool:
+    _, rc = run_git(["rev-parse", "--verify", "-q", f"refs/heads/{branch}"], root=root, check=False)
+    return rc == 0
+
+
+def checkout(branch: str, root: Path = ROOT) -> None:
+    run_git(["checkout", branch], root=root)
+
+
+def create_branch(branch: str, root: Path = ROOT) -> None:
+    run_git(["checkout", "-b", branch], root=root)
+
+
+def delete_branch(branch: str, root: Path = ROOT) -> None:
+    """Delete a local branch only if it is fully merged (git branch -d)."""
+    run_git(["branch", "-d", branch], root=root)
+
+
+def remote_url(name: str = "origin", root: Path = ROOT) -> str | None:
+    out, rc = run_git(["remote", "get-url", name], root=root, check=False)
+    return out.strip() if rc == 0 and out.strip() else None

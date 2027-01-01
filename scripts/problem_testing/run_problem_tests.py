@@ -2,8 +2,8 @@
 """Test runner for Quera problems — independent of the implementation language.
 
 Usage:
-    python scripts/test.py p589
-    python scripts/test.py 589 --lang cxx --verbose
+    python scripts/problem_testing/run_problem_tests.py p589
+    python scripts/problem_testing/run_problem_tests.py 589 --lang cxx --verbose
 
 Expected layout:
     p<number>/
@@ -31,7 +31,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 EXE_NAME = "main.exe" if os.name == "nt" else "main"
 

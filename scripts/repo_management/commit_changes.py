@@ -2,18 +2,20 @@
 """Harnessed commit: test touched problems, stage, and commit.
 
 Usage:
-    python scripts/save.py
-    python scripts/save.py -m "p3429: implement solution"
-    python scripts/save.py -m "p3429: fix edge case" -d "Handle empty input without crashing."
-    python scripts/save.py --problem p3429 -m "p3429: fix edge case"
-    python scripts/save.py --problem p3429 --no-test
-    python scripts/save.py --dry-run
-    python scripts/save.py --push
+    python scripts/repo_management/commit_changes.py
+    python scripts/repo_management/commit_changes.py -m "p3429: implement solution"
+    python scripts/repo_management/commit_changes.py -m "p3429: fix edge case" -d "Handle empty input without crashing."
+    python scripts/repo_management/commit_changes.py --problem p3429 -m "p3429: fix edge case"
+    python scripts/repo_management/commit_changes.py --problem p3429 --no-test
+    python scripts/repo_management/commit_changes.py --dry-run
+    python scripts/repo_management/commit_changes.py --push
 
 What it does:
     1. Reads all worktree changes (staged, unstaged, untracked).
+       Refuses to run on master, and refuses files that the current
+       branch's category does not allow (see repo_lib/branches.py).
     2. Optionally restricts them to the given --problem folders.
-    3. Runs scripts/test.py for every touched problem whose solution or tests
+    3. Runs scripts/problem_testing/run_problem_tests.py for every touched problem whose solution or tests
        changed; aborts (exit 1) if any test fails, unless --no-test.
     4. Builds the commit message: subject (-m or automatic) plus a short
        English description body (-d, a multi-line -m, or automatic).
@@ -31,21 +33,22 @@ import sys
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
-ROOT = SCRIPTS_DIR.parent
+ROOT = SCRIPTS_DIR.parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from repo import changes as changes_mod  # noqa: E402
-from repo import gitutil, messages  # noqa: E402
+from repo_lib import branches  # noqa: E402
+from repo_lib import changes as changes_mod  # noqa: E402
+from repo_lib import gitutil, messages  # noqa: E402
 
 RESULT_RE = re.compile(r"Result:\s*(\d+)/(\d+)\s+tests passed")
 
 
 def run_problem_tests(problem_dir: Path, root: Path) -> tuple[int, str]:
-    """Run scripts/test.py for one problem; return (returncode, combined output)."""
-    test_script = root / "scripts" / "test.py"
+    """Run scripts/problem_testing/run_problem_tests.py for one problem; return (returncode, combined output)."""
+    test_script = root / "scripts" / "problem_testing" / "run_problem_tests.py"
     if not test_script.is_file():
-        test_script = SCRIPTS_DIR / "test.py"
+        test_script = SCRIPTS_DIR.parent / "problem_testing" / "run_problem_tests.py"
     proc = subprocess.run(
         [sys.executable, str(test_script), str(problem_dir)],
         cwd=str(root),
@@ -109,6 +112,19 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         selected = [c for files in selected_problems.values() for c in files]
         selected += selected_others
         selected.sort(key=lambda c: changes_mod.natural_key(c.path))
+
+        # Every change must be on its own category branch, never on master
+        branch = gitutil.current_branch(root)
+        if branches.is_master(branch):
+            raise ValueError(
+                f"refusing to commit on {branch}; start a change branch first, e.g. "
+                "python scripts/repo_management/start_change_branch.py solve p280"
+            )
+        scope = branches.scope_errors(branch, [c.path for c in selected])
+        if scope:
+            raise ValueError(
+                "; ".join(scope) + " (move these files to a branch of the right category)"
+            )
 
         # Build the commit message (subject + short English description body)
         if args.message:

@@ -2,8 +2,8 @@
 """Undo the last commit while keeping all its changes in the working tree.
 
 Usage:
-    python scripts/undo.py
-    python scripts/undo.py --dry-run
+    python scripts/repo_management/undo_last_commit.py
+    python scripts/repo_management/undo_last_commit.py --dry-run
 
 Safety:
     - Never deletes or resets file contents (only moves the branch pointer back).
@@ -16,11 +16,11 @@ import sys
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
-ROOT = SCRIPTS_DIR.parent
+ROOT = SCRIPTS_DIR.parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from repo import gitutil  # noqa: E402
+from repo_lib import gitutil  # noqa: E402
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
 
         print(f"Undid commit: {summary}")
         print("All changes are still in the working tree (staged).")
-        print("Use `python scripts/save.py` to commit again.")
+        print("Use `python scripts/repo_management/commit_changes.py` to commit again.")
         return 0
     except gitutil.GitError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
