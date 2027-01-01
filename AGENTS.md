@@ -67,39 +67,45 @@ python scripts/problem_testing/run_problem_tests.py p<شماره>
 
 ## گیت
 
-این پوشه یک مخزن گیت است و هدفش دنبال‌کردن تغییرات **خود کدهای حل مسئله** (`p<شماره>/<زبان>/main.<ext>`) و تست‌ها (`p<شماره>/tests/`) است. **کامیت را دستی با `git` انجام نده؛ همیشه از اسکریپت‌های زیر استفاده کن** (خروجی و خطاها انگلیسی است).
+هر تغییر روی **شاخهٔ خودش** انجام می‌شود و شاخهٔ نامش با دسته شروع می‌شود. روی `master` کامیت نمی‌شود و ایجنت از `git` مستقیم استفاده نمی‌کند (`.claude/settings.json` و `agent_bash_guard.py` این را اعمال می‌کنند). همهٔ کارها با اسکریپت‌های زیر انجام می‌شوند (خروجی و خطاها انگلیسی است).
+
+| دسته | نام شاخه | مثال |
+|---|---|---|
+| کد حل یک مسئله | `solve/p<N>` | `solve/p280` |
+| تست‌های یک مسئله | `tests/p<N>` | `tests/p280` |
+| اسکلت مسئلهٔ جدید | `add/p<N>` | `add/p3537` |
+| اسکریپت‌ها و `.claude/` | `scripts/<موضوع>` | `scripts/reorganize-folders` |
+| مستندات (`AGENTS.md`، README) | `docs/<موضوع>` | `docs/agents-git-section` |
 
 | کار | دستور |
 |---|---|
-| دیدن وضعیت مخزن (تغییرها به‌تفکیک مسئله) | `python scripts/repo_management/show_repo_status.py` |
-| ثبت تغییرات (تست + stage + کامیت) | `python scripts/repo_management/commit_changes.py -m "p<شماره>: <توضیح>"` |
-| ثبت با توضیح دلخواه (بدنهٔ کامیت) | `python scripts/repo_management/commit_changes.py -m "p<شماره>: ..." -d "Short English description."` |
-| تازه‌سازی خودکار پیام کامیت | `python scripts/repo_management/commit_changes.py` |
-| فقط یک مسئله | `python scripts/repo_management/commit_changes.py --problem p3429 -m "p3429: ..."` |
+| شروع تغییر (شاخهٔ تازه از `master`) | `python scripts/repo_management/start_change_branch.py solve p280` |
+| دیدن وضعیت و شاخهٔ فعلی | `python scripts/repo_management/show_repo_status.py` |
+| ثبت تغییرات (تست + کامیت) | `python scripts/repo_management/commit_changes.py -m "p280: ..."` |
+| ثبت با توضیح دلخواه | `python scripts/repo_management/commit_changes.py -m "p280: ..." -d "Short English description."` |
 | دیدن برنامه بدون ثبت | `python scripts/repo_management/commit_changes.py --dry-run` |
-| تاریخچه | `python scripts/repo_management/show_commit_history.py` یا `python scripts/repo_management/show_commit_history.py p3429` |
+| ارسال شاخه و باز کردن PR | `python scripts/repo_management/finish_change_branch.py` |
+| بعد از merge شدن PR: همگام‌سازی `master` و حذف شاخه | `python scripts/repo_management/finish_change_branch.py --sync` |
+| تاریخچه | `python scripts/repo_management/show_commit_history.py` یا `... show_commit_history.py p3429` |
 | برگرداندن آخرین کامیت (تغییرها می‌مانند) | `python scripts/repo_management/undo_last_commit.py` |
-| اعمال روی گیت‌هاب | `python scripts/repo_management/commit_changes.py --push` |
 
-رفتار `save.py`:
-- تغییرها را با `--problem` محدود می‌کند؛ بدون آن همهٔ تغییرها (شامل فایل‌های اسکریپت) انتخاب می‌شوند.
-- برای مسئله‌هایی که کد حل (`main.*`) یا تست‌هایشان تغییر کرده، `scripts/problem_testing/run_problem_tests.py` را اجرا می‌کند؛ **اگر تستی شکست بخورد کامیت نمی‌کند** (خروج ۱). `--no-test` برای رد کردن؛ تغییر فقط در README نیازی به تست ندارد، و مسئلهٔ بدون کد حل (اسکلت) هم کامیت می‌شود.
-- فقط فایل‌های انتخاب‌شده را stage می‌کند، عبارت `Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>` را به پیام اضافه می‌کند (مگر `--no-trailer`)، و در `--push` روی remote می‌فرستد (اگر remote نباشد، بدون خطا رد می‌شود).
-- هر کامیت علاوه بر عنوان، یک **توضیح کوتاه انگلیسی** (بدنه) هم دارد: از `-d "..."`، یا خط‌های بعدی `-m`، یا اگر داده نشود به‌صورت خودکار از روی تغییرها ساخته می‌شود (مثل `- p3429: update (cxx/main.cpp; 2 test(s))` یا `- scripts: update save.py`).
-- `undo.py` هرگز محتوای فایل‌ها را پاک نمی‌کند و اگر کامیت به upstream push شده باشد از undo امتناع می‌کند.
-- `git push` را فقط با `--push` (درخواست صریح کاربر) انجام بده؛ هرگز `--force`، `reset --hard` یا `rebase` روی تاریخچهٔ مشترک.
+رفتار کلیدی:
+- `commit_changes.py` روی `master` اجرا نمی‌شود و فایل‌هایی را که با دستهٔ شاخه نمی‌خوانند رد می‌کند (مثلاً تغییر `scripts/` روی `solve/p280`).
+- برای مسئله‌هایی که کد حل یا تستشان تغییر کرده، تست اجرا می‌شود؛ **اگر تستی شکست بخورد کامیت نمی‌شود**. `--no-test` برای رد کردن.
+- `commit_changes.py` فقط فایل‌های انتخاب‌شده را stage می‌کند و `Co-Authored-By` را اضافه می‌کند (مگر `--no-trailer`).
+- `finish_change_branch.py` هرگز روی `master` اجرا نمی‌شود و بدون `--sync` فقط push می‌کند. `--sync` فقط وقتی کار می‌کند که شاخه داخل `origin/master` باشد.
+- `undo_last_commit.py` هرگز محتوای فایل‌ها را پاک نمی‌کند و کامیت push‌شده را برنمی‌گرداند.
+- هرگز `--force`، `reset --hard` یا `rebase` روی تاریخچهٔ مشترک.
 
-قواعد پیام کامیت (کوتاه، انگلیسی، با پیشوند؛ عنوان + توضیح کوتاه انگلیسی):
-- `p3429: implement solution`
-- `p3429: fix edge case for empty input`
-- `p3429: add edge-case tests`
+قواعد پیام کامیت (کوتاه، انگلیسی، با پیشوند):
+- `p3429: implement solution`، `p3429: fix edge case for empty input`، `p3429: add edge-case tests`
 - `p3537: add problem` (هنگام ساخت اسکلت با `create_problem.py`)
 - `scripts: update test runner`
-- توضیح (بدنه) همیشه انگلیسی و مختصر است؛ اگر `-d` نداده‌ای، `save.py` خودش از روی فایل‌های تغییرکرده می‌سازد.
+- توضیح (بدنه) انگلیسی و مختصر است؛ اگر `-d` ندهی، `commit_changes.py` خودش می‌سازد.
 
-بعد از تمام‌شدن هر تغییر معنادار (پیاده‌سازی/اصلاح راه‌حل، افزودن یا اصلاح تست، افزودن مسئله، تغییر اسکریپت‌ها/`AGENTS.md`) یک بار `save.py` را اجرا کن؛ تغییرات نیمه‌کارهٔ سایر مسائل را با `--problem` مستثنا کن. فایل‌های باینری (`*.exe`) و `graphify-out/` در `.gitignore` هستند.
+بعد از هر تغییر معنادار: شاخهٔ مناسب را بساز، `commit_changes.py` را اجرا کن، و وقتی کار کامل شد `finish_change_branch.py` را. فایل‌های باینری (`*.exe`) و `graphify-out/` در `.gitignore` هستند.
 
-قبل از شروع کار روی مسئلهٔ جدید: `repo_status.py` و `history.py -n 5` را ببین؛ اگر تغییر ناخواسته‌ای هست که خودت ایجاد نکرده‌ای، دست نزن و به کاربر بگو.
+قبل از شروع کار روی مسئلهٔ جدید: `show_repo_status.py` و `show_commit_history.py -n 5` را ببین؛ اگر تغییر ناخواسته‌ای هست که خودت ایجاد نکرده‌ای، دست نزن و به کاربر بگو.
 
 تست‌های خود اسکریپت‌ها: `python scripts/repo_management/tests/test_repo_management.py`.
 
