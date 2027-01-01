@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Tests for the repository management scripts (scripts/save.py, undo.py, ...).
+
+Run directly:
+    python scripts/test_repo_tools.py
+"""
+from __future__ import annotations
+
+import io
+import contextlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import history  # noqa: E402
+import repo_status  # noqa: E402
+import save  # noqa: E402
+import undo  # noqa: E402
+from repo import changes, gitutil, messages  # noqa: E402
+
+
+def git(args: list[str], cwd: Path) -> str:
+    proc = subprocess.run(
+        ["git", *args], cwd=str(cwd), capture_output=True, text=True,
+        encoding="utf-8", errors="replace",
+    )
+    if proc.returncode != 0:
+        raise AssertionError(f"git {' '.join(args)} failed: {proc.stderr}")
+    return proc.stdout
+
+
+class TempRepo(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        git(["init", "-q"], self.root)
+        git(["config", "user.name", "Test"], self.root)
+        git(["config", "user.email", "test@example.com"], self.root)
+        self.write("README.md", "root\n")
+        self.write("scripts/placeholder.txt", "x\n")
+        # Use the real test runner for temp problems
+        (self.root / "scripts").mkdir(exist_ok=True)
+        (self.root / "scripts" / "test.py").write_text(
+            (SCRIPTS_DIR / "test.py").read_text(encoding="utf-8"), encoding="utf-8",
+        )
+        self.commit_all("initial")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, rel: str, content: str):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    def commit_all(self, message: str):
+        git(["add", "-A"], self.root)
+        git(["commit", "-q", "-m", message], self.root)
+
+    def make_problem(self, name="p1", solution="print(input())", expected="hello\n"):
+        self.write(f"{name}/py/main.py", solution + "\n")
+        self.write(f"{name}/tests/1.in", "hello\n")
+        self.write(f"{name}/tests/1.out", expected)
+        self.write(f"{name}/README.md", "problem\n")
+
+    def run_script(self, module, argv):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            rc = module.main(argv, root=self.root)
+        return rc, buf.getvalue()
+
+    def log(self):
+        return git(["log", "--oneline"], self.root)
+
+
+class UnitTests(unittest.TestCase):
+    def test_normalize_problem(self):
+        self.assertEqual(changes.normalize_problem("3429"), "p3429")
+        self.assertEqual(changes.normalize_problem("p3429"), "p3429")
+        self.assertEqual(changes.normalize_problem("P3429/"), "p3429")
+        with self.assertRaises(ValueError):
+            changes.normalize_problem("abc")
+
+    def test_group_changes_and_labels(self):
+        cs = [
+            gitutil.Change(" M", "p3429/cxx/main.cpp"),
+            gitutil.Change("??", "p280/tests/1.in"),
+            gitutil.Change(" M", "scripts/save.py"),
+            gitutil.Change(" M", "AGENTS.md"),
+        ]
+        problems, others = changes.group_changes(cs)
+        self.assertEqual(list(problems), ["p280", "p3429"])
+        self.assertEqual([c.path for c in others], ["scripts/save.py", "AGENTS.md"])
+        self.assertEqual(changes.other_label("scripts/save.py"), "scripts")
+        self.assertEqual(changes.other_label("AGENTS.md"), "docs")
+
+    def test_needs_tests(self):
+        self.assertTrue(changes.needs_tests([gitutil.Change(" M", "p1/cxx/main.cpp")]))
+        self.assertTrue(changes.needs_tests([gitutil.Change(" M", "p1/tests/1.out")]))
+        self.assertFalse(changes.needs_tests([gitutil.Change(" M", "p1/README.md")]))
+
+    def test_finalize_message_trailer_once(self):
+        msg = messages.finalize_message("p1: update")
+        self.assertTrue(msg.startswith("p1: update\n\n"))
+        self.assertEqual(msg.count("Co-Authored-By:"), 1)
+        with_trailer = messages.finalize_message("p1: update\n\n" + messages.TRAILER)
+        self.assertEqual(with_trailer.count("Co-Authored-By:"), 1)
+        no_trailer = messages.finalize_message("p1: update", add_trailer=False)
+        self.assertNotIn("Co-Authored-By:", no_trailer)
+
+    def test_validate_subject(self):
+        self.assertIsNone(messages.validate_subject("p1: update"))
+        self.assertIsNotNone(messages.validate_subject("x" * 80))
+
+
+class SaveTests(TempRepo):
+    def test_nothing_to_commit(self):
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 0)
+        self.assertIn("Nothing to commit", out)
+
+    def test_save_passing_solution(self):
+        self.make_problem()
+        rc, out = self.run_script(save, ["--problem", "p1"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("tests passed", out)
+        log = self.log()
+        self.assertIn("p1: add problem", log)
+        message = git(["log", "-1", "--format=%B"], self.root)
+        self.assertIn("Co-Authored-By: Claude Haiku 5.5", message)
+        self.assertEqual(git(["status", "--porcelain"], self.root).strip(), "")
+
+        # Second save on an existing problem says "update"
+        self.write("p1/py/main.py", "print(input() + '!')\n")
+        self.write("p1/tests/1.out", "hello!\n")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("p1: update", self.log().splitlines()[0])
+
+    def test_save_auto_subject_for_other_files(self):
+        self.write("scripts/new_tool.py", "print('x')\n")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("scripts: update", self.log().splitlines()[0])
+
+    def test_failing_tests_abort_commit(self):
+        self.make_problem(expected="wrong\n")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 1)
+        self.assertIn("ABORTED", out)
+        self.assertIn("initial", self.log())
+        self.assertNotIn("p1:", self.log())
+        self.assertIn("p1/", git(["status", "--porcelain"], self.root))
+
+    def test_no_test_skips_failing_solution(self):
+        self.make_problem(expected="wrong\n")
+        rc, out = self.run_script(save, ["--no-test"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("p1: add problem", self.log())
+
+    def test_readme_only_change_skips_tests(self):
+        self.make_problem(expected="wrong\n")
+        self.commit_all("add p1")
+        self.write("p1/README.md", "updated\n")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Testing p1", out)
+
+    def test_scaffold_without_implementation_commits(self):
+        self.write("p9/README.md", "problem\n")
+        self.write("p9/tests/1.in", "1\n")
+        self.write("p9/tests/1.out", "1\n")
+        rc, out = self.run_script(save, [])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("p9: add problem", self.log())
+
+    def test_problem_filter_excludes_other_changes(self):
+        self.make_problem("p1")
+        self.make_problem("p2", solution="print(input())")
+        rc, out = self.run_script(save, ["--problem", "p1"])
+        self.assertEqual(rc, 0, out)
+        status = git(["status", "--porcelain"], self.root)
+        self.assertIn("p2/", status)
+        self.assertNotIn("p1/", status)
+        self.assertIn("p1:", self.log())
+
+    def test_unknown_problem_filter_errors(self):
+        self.make_problem("p1")
+        rc, out = self.run_script(save, ["--problem", "p999"])
+        self.assertEqual(rc, 1)
+        self.assertIn("p999", out)
+
+    def test_dry_run_does_not_commit_or_stage(self):
+        self.make_problem("p1")
+        rc, out = self.run_script(save, ["--dry-run"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Dry run", out)
+        self.assertIn("tests would run", out)
+        self.assertEqual(len(self.log().splitlines()), 1)
+        self.assertEqual(git(["diff", "--cached", "--name-only"], self.root).strip(), "")
+
+    def test_custom_message_and_no_trailer(self):
+        self.write("scripts/a.py", "x\n")
+        rc, out = self.run_script(save, ["-m", "scripts: custom", "--no-trailer"])
+        self.assertEqual(rc, 0, out)
+        message = git(["log", "-1", "--format=%B"], self.root)
+        self.assertIn("scripts: custom", message)
+        self.assertNotIn("Co-Authored-By:", message)
+
+    def test_push_without_remote_is_skipped(self):
+        self.write("scripts/a.py", "x\n")
+        rc, out = self.run_script(save, ["--push"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("push skipped", out)
+
+
+class StatusHistoryUndoTests(TempRepo):
+    def test_status_shows_problem(self):
+        self.make_problem("p1")
+        rc, out = self.run_script(repo_status, [])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("p1 [new problem]", out)
+        self.assertIn("p1/py/main.py", out)
+        self.assertIn("scripts/save.py --problem p1", out)
+
+    def test_status_clean(self):
+        rc, out = self.run_script(repo_status, [])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("clean", out)
+
+    def test_history_filters_by_problem(self):
+        self.make_problem("p1")
+        self.run_script(save, [])
+        self.write("scripts/a.py", "x\n")
+        self.run_script(save, [])
+        rc, out = self.run_script(history, ["1"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("p1: add problem", out)
+        self.assertNotIn("scripts: update", out)
+
+    def test_undo_keeps_changes(self):
+        self.make_problem("p1")
+        self.run_script(save, [])
+        rc, out = self.run_script(undo, ["--dry-run"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Would undo", out)
+        rc, out = self.run_script(undo, [])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.log().splitlines()), 1)  # only initial
+        status = git(["status", "--porcelain"], self.root)
+        self.assertIn("p1/py/main.py", status)
+        self.assertTrue((self.root / "p1" / "py" / "main.py").is_file())
+
+    def test_undo_root_commit(self):
+        git(["update-ref", "-d", "HEAD"], self.root)
+        self.write("scripts/a.py", "x\n")
+        self.run_script(save, [])
+        rc, out = self.run_script(undo, [])
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(gitutil.has_head(self.root))
+        self.assertTrue((self.root / "scripts" / "a.py").is_file())
+
+    def test_undo_refuses_pushed_commit(self):
+        bare = Path(self._tmp.name + "_bare.git")
+        try:
+            subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+            git(["remote", "add", "origin", str(bare)], self.root)
+            git(["push", "-q", "-u", "origin", "HEAD"], self.root)
+            rc, out = self.run_script(undo, [])
+            self.assertEqual(rc, 1)
+            self.assertIn("already pushed", out)
+        finally:
+            import shutil
+            shutil.rmtree(bare, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,63 @@
+"""Commit message helpers: auto-subject and attribution trailer."""
+from __future__ import annotations
+
+import re
+
+from . import changes as changes_mod
+from . import gitutil
+
+TRAILER = "Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
+TRAILER_RE = re.compile(r"^Co-Authored-By:", re.MULTILINE | re.IGNORECASE)
+
+MAX_SUBJECT = 72
+
+
+def auto_subject(problem_groups: dict[str, list], others: list, root=None) -> str:
+    """Build a subject such as ``p3429: add problem`` from the changed files."""
+    if root is None:
+        root = gitutil.ROOT
+    parts: list[str] = []
+    for name in problem_groups:
+        if gitutil.in_head(name, root=root):
+            parts.append(f"{name}: update")
+        else:
+            parts.append(f"{name}: add problem")
+    labels: list[str] = []
+    for change in others:
+        label = changes_mod.other_label(change.path)
+        if label not in labels:
+            labels.append(label)
+    for label in labels:
+        parts.append(f"{label}: update")
+    if not parts:
+        return "chore: update"
+    subject = "; ".join(parts)
+    if len(subject) > MAX_SUBJECT:
+        names = ", ".join(problem_groups)
+        if names and len(labels) == 0:
+            subject = f"chore: update multiple problems ({names})"
+        elif names:
+            subject = f"chore: update {names} and other files"
+        else:
+            subject = f"chore: update {', '.join(labels)}"
+    return subject
+
+
+def finalize_message(subject: str, body: str | None = None, add_trailer: bool = True) -> str:
+    """Combine subject/body and append the attribution trailer once."""
+    message = subject.strip()
+    if not message:
+        raise ValueError("commit message subject is empty")
+    if body and body.strip():
+        message += "\n\n" + body.strip()
+    if add_trailer and not TRAILER_RE.search(message):
+        message += "\n\n" + TRAILER
+    return message
+
+
+def validate_subject(subject: str) -> str | None:
+    """Return a warning string for style issues, or None."""
+    first_line = subject.strip().splitlines()[0] if subject.strip() else ""
+    if len(first_line) > MAX_SUBJECT:
+        return f"subject is {len(first_line)} chars (recommended <= {MAX_SUBJECT})"
+    return None
